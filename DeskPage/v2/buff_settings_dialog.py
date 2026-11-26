@@ -37,7 +37,7 @@ from DeskPage.v2.buff_panel import (BuffState, ICON_SIZE_MAX, ICON_SIZE_MIN,
 _PREVIEW_STATES = [
     BuffState("花开", "内功", "叠层", stack=4, seconds=30,
               has_countdown=True),
-    BuffState("花开有时", "内功", "增伤", stack=1),
+    BuffState("花开有时", "内功", "增伤", stack=12),
     BuffState("仓海", "武学", "叠层", stack=3, seconds=12,
               has_countdown=True),
     BuffState("云天", "武学", "增伤", stack=1, seconds=8,

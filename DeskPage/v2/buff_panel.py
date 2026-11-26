@@ -21,6 +21,11 @@ ShowBuff 状态面板渲染。
   这样既能直观看到剩余比例，又不会丢失精确秒数；
 - 该 BUFF 没有倒计时读数时显示灰色空进度条和“--”。
 
+叠层数展现形式：
+- 每条 BUFF 右侧用“×N”胶囊显示叠层数，字号大于倒计时秒数，
+  便于实时扫视；胶囊底色取分区强调色，没有叠层数字时不显示该元素；
+- 胶囊按实际数字宽度排版，名称可用宽度先扣除胶囊，超长名称用省略号收尾。
+
 中文文字使用 PySide6 的 QPainter 离屏绘制，避免 OpenCV putText 不支持中文。
 """
 from __future__ import annotations
@@ -58,7 +63,9 @@ _INACTIVE_HEIGHT = 18
 
 # 卡片基准尺寸（scale=1）。大图标尺寸变化时，卡片内部所有尺寸等比缩放，
 # 保证“大图标”和右侧 BUFF 信息区的宽高比例始终固定。
-_CARD_WIDTH = 180
+# 宽度按“4 个汉字名称 + 两位层数胶囊”在最小小图标（48px，字号下限生效）
+# 下仍不被省略来取值，名称变长时再考虑加宽。
+_CARD_WIDTH = 200
 _CARD_PADDING = 8
 _TEXT_GAP = 6
 _ATTR_HEIGHT = 20
@@ -73,10 +80,13 @@ ICON_SIZE_MAX = 160
 # 卡片内文字基准字号（像素，随 scale 缩放）
 _FONT_ATTR = 15
 _FONT_NAME = 13
+# 层数是实时监控时最常被扫视的数字，故意不复用 font_small，避免和秒数一样小
+_FONT_STACK = 15
 _FONT_SMALL = 9
 # 小尺寸下的字号下限：大图标调得很小时文字仍然保持可读，避免糊成一团
 _FONT_ATTR_MIN = 12
 _FONT_NAME_MIN = 11
+_FONT_STACK_MIN = 12
 _FONT_SMALL_MIN = 8
 
 # 倒计时进度条分档颜色：剩余比例 >= 0.5 / >= 0.25 / 其他
@@ -154,6 +164,7 @@ class _Metrics:
     card_radius: int
     font_attr: int
     font_name: int
+    font_stack: int
     font_small: int
 
 
@@ -344,6 +355,7 @@ def _make_metrics(scale: float, pixel_ratio: float = 1.0) -> _Metrics:
 
     font_attr = size(_FONT_ATTR, _FONT_ATTR_MIN)
     font_name = size(_FONT_NAME, _FONT_NAME_MIN)
+    font_stack = size(_FONT_STACK, _FONT_STACK_MIN)
     font_small = size(_FONT_SMALL, _FONT_SMALL_MIN)
     return _Metrics(
         scale=physical_scale,
@@ -358,6 +370,7 @@ def _make_metrics(scale: float, pixel_ratio: float = 1.0) -> _Metrics:
         card_radius=size(10),
         font_attr=font_attr,
         font_name=font_name,
+        font_stack=font_stack,
         font_small=font_small,
     )
 
@@ -655,10 +668,12 @@ def _draw_entry(painter, x: int, y: int, width: int, entry: BuffState,
                 max_seconds_by_buff: dict[object, int]) -> None:
     """绘制一条 BUFF 明细：名称 + 叠层数 + 倒计时进度条。"""
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QFontMetrics
+    from PySide6.QtGui import QColor, QFont, QFontMetrics, QPen
 
+    # 行高要容得下更高的层数字号，否则小图标下胶囊会被上下裁掉
     row_height = max(_sp(20, metrics.scale),
-                     metrics.font_name + _sp(4, metrics.scale))
+                     metrics.font_name + _sp(4, metrics.scale),
+                     metrics.font_stack + _sp(4, metrics.scale))
     bar_offset = max(_sp(24, metrics.scale),
                      row_height + _sp(4, metrics.scale))
     bar_height = max(3, _sp(7, metrics.scale))
@@ -675,28 +690,53 @@ def _draw_entry(painter, x: int, y: int, width: int, entry: BuffState,
         + _sp(2, metrics.scale))
     seconds_gap = _sp(4, metrics.scale)
 
-    # 第一行：BUFF 名称（左）和层数（右）
+    # 第一行：BUFF 名称（左）+ 层数胶囊（右）
     name_font = QFont(_CN_FONT)
     name_font.setPixelSize(metrics.font_name)
     name_font.setBold(True)
+    name_metrics = QFontMetrics(name_font)
+
+    # 层数用独立大字号的“×N”胶囊：去掉“层数”前缀后同样的横向占用能放更大数字。
+    # 没有叠层数字时不画胶囊，名称直接占用整行宽度，避免留下空的“--”占位。
+    has_stack = entry.stack is not None
+    name_width = width
+    if has_stack:
+        stack_text = f"×{entry.stack}"
+        stack_font = QFont(_CN_FONT)
+        stack_font.setPixelSize(metrics.font_stack)
+        stack_font.setBold(True)
+        stack_pad_x = _sp(4, metrics.scale)
+        stack_width = (QFontMetrics(stack_font).horizontalAdvance(stack_text)
+                       + stack_pad_x * 2)
+        # 胶囊高度对齐名称的汉字高度并上下各留 1px：name_metrics.height() 含行距，
+        # 直接用它会让外框明显高于名称文字，视觉上显得突兀。
+        stack_height = min(row_height,
+                           metrics.font_name + _sp(2, metrics.scale))
+        stack_x = x + width - stack_width
+        stack_y = y + (row_height - stack_height) // 2
+        name_width = max(1, width - stack_width - _sp(4, metrics.scale))
+
+    # 名称先扣掉胶囊和间距再绘制，超长名称用省略号收尾，避免钻到数字下面
     painter.setFont(name_font)
     painter.setPen(QColor(236, 242, 250))
     painter.drawText(
-        QRectF(x, y, width, row_height),
+        QRectF(x, y, name_width, row_height),
         int(Qt.AlignLeft | Qt.AlignVCenter),
-        entry.name,
+        name_metrics.elidedText(entry.name, Qt.TextElideMode.ElideRight,
+                                name_width),
     )
 
-    stack_font = QFont(_CN_FONT)
-    stack_font.setPixelSize(metrics.font_small)
-    painter.setFont(stack_font)
-    painter.setPen(QColor(170, 200, 225))
-    stack_text = ("层数 " + str(entry.stack)) if entry.stack is not None else "层数 --"
-    painter.drawText(
-        QRectF(x, y, width, row_height),
-        int(Qt.AlignRight | Qt.AlignVCenter),
-        stack_text,
-    )
+    if has_stack:
+        painter.setPen(QPen(QColor(color[0], color[1], color[2], 160), 1.0))
+        painter.setBrush(QColor(color[0], color[1], color[2], 70))
+        painter.drawRoundedRect(
+            QRectF(stack_x, stack_y, stack_width, stack_height),
+            stack_height / 2, stack_height / 2)
+        painter.setFont(stack_font)
+        painter.setPen(QColor(242, 247, 252))
+        painter.drawText(
+            QRectF(stack_x, stack_y, stack_width, stack_height),
+            int(Qt.AlignCenter), stack_text)
 
     # 该 BUFF 没有倒计时元素时，整个进度条和秒数文字都隐藏
     if not entry.has_countdown:

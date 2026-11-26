@@ -26,9 +26,8 @@ import numpy as np
 from numpy import ndarray
 
 from Core.config.paths import PathUtil
-from Core.vision.buff_matcher import (find_matches_gray,
-                                      preprocess_gray_template)
-from Core.vision.template import load_template
+
+from Core.vision.template import load_template, preprocess_gray_template, find_matches_gray
 from DeskFunc.v2.TaskBussinese.buff_config import (
     TEMPLATE_CATEGORIES,
     enabled_template_map,
