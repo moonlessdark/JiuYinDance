@@ -223,7 +223,7 @@ class FindDanceButton:
                  edge_threshold: float = 0.72,
                  equalized_threshold: float = 0.8,
                  conflict_distance: float = 18.0,
-                 verify_threshold: float = 0.6):
+                 verify_threshold: float = 0.7):
         """
         :param threshold: 灰度直接匹配阈值，白天正常画面使用；
         :param edge_threshold: 边缘兜底阈值；边缘图是二值结构，匹配度略低于彩色灰度图属正常现象；
