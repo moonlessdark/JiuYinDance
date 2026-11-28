@@ -1,15 +1,16 @@
 {
-  "roi": [
-    0.7,
-    0.0,
-    0.98,
-    0.2
-  ],
+  "roi": {
+    "anchor": "top_right",
+    "right": 190,
+    "top": 0,
+    "width": 430,
+    "height": 250
+  },
   "threshold": 0.7,
   "digit_threshold": 0.8,
   "digit_template_dir": "Resources/ImageTemplate/PicBuff/number",
   "showbuff_dir": "Resources/ImageTemplate/PicBuff/ShowBuff",
-  "scan_interval_ms": 1000,
+  "capture_fps": 20,
   "panel": {
     "icon_size": 60,
     "layout_mode": "rows",
@@ -17,7 +18,9 @@
     "background_alpha": 153
   },
   "flicker": {
-    "max_miss_frames": 2
+    "hold_seconds": 0.25,
+    "dim_std_ratio": 0.85,
+    "dim_min_std_ratio": 0.15
   },
   "buffs": {
     "武学": {
@@ -68,12 +71,30 @@
           "countdown": false,
           "threshold": 0.75
         }
+      },
+      "天游诀": {
+        "秋霜之烈": {
+          "template": "Resources/ImageTemplate/PicBuff/buff/天游诀/秋霜之烈.png",
+          "order": 0,
+          "attribute": "增伤",
+          "countdown": true,
+          "threshold": 0.75,
+          "max_hue_diff": 0.65
+        },
+        "春露之滋": {
+          "template": "Resources/ImageTemplate/PicBuff/buff/天游诀/春露之滋.png",
+          "order": 1,
+          "attribute": "恢复",
+          "countdown": true,
+          "threshold": 0.75
+        }
       }
     }
   },
   "enabled_templates": {
     "内功": [
-      "峨眉会意功"
+      "峨眉会意功",
+      "天游诀"
     ],
     "武学": [
       "春秋天远决"
@@ -85,5 +106,11 @@
     "max_ratio_diff": 0.5,
     "max_hue_diff": 0.35,
     "flicker_max_ratio_diff": 0.55
-  }
+  },
+  "structure_check": {
+    "enabled": true,
+    "min_std_ratio": 0.5,
+    "min_edge_score": 12
+  },
+  "detect_sensitivity": "普通"
 }

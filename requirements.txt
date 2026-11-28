@@ -4,7 +4,7 @@ comtypes
 PySide6
 pywin32
 opencv-python
-pyinstaller==6.13.0
+pyinstaller==6.22.3
 PyYaml
 psutil
 markdown

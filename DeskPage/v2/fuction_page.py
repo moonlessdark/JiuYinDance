@@ -11,6 +11,7 @@ v2 任务选择界面。
 6. 挑战点兑换书页
 7. 清理禁地包裹
 8. BUFF 实时监控（屏幕截图识别）
+9. 定时截图（保存游戏窗口客户区）
 
 任务分发按单选框文本匹配 TaskEnum.value，新增任务时保持两边一致。
 """
@@ -33,6 +34,7 @@ class TaskEnum(Enum):
     challenge_point_2_book = "挑战点兑换书页"
     get_all_goods = "清理禁地包裹"
     buff_monitor = "BUFF监控"
+    screenshot = "截图"
     none_selected = "未选择"
 
 
@@ -124,6 +126,12 @@ class TaskOther(QtWidgets.QWidget):
         self.radio_button_buff_monitor = QtWidgets.QRadioButton(
             TaskEnum.buff_monitor.value, self)
 
+        self.radio_button_buff_monitor.setEnabled(False)
+        self.radio_button_buff_monitor.setToolTip("体验不佳，先禁用")
+
+        self.radio_button_screenshot = QtWidgets.QRadioButton(
+            TaskEnum.screenshot.value, self)
+
         line_1 = QtWidgets.QHBoxLayout()
         line_1.addWidget(self.radio_button_world_market)
         line_1.addWidget(self.radio_button_buff_monitor)
@@ -133,9 +141,23 @@ class TaskOther(QtWidgets.QWidget):
         line_2.addWidget(self.radio_button_challenge_point)
         line_2.addWidget(self.radio_button_get_all_goods)
 
+        # 截图任务允许调整间隔：默认 1000ms 与外部样本一致，
+        # 抓闪烁细节时可以调到 50ms（20fps）。
+        self.screenshot_interval_spin = QtWidgets.QSpinBox(self)
+        self.screenshot_interval_spin.setRange(100, 5000)
+        self.screenshot_interval_spin.setSingleStep(50)
+        self.screenshot_interval_spin.setValue(1000)
+        self.screenshot_interval_spin.setSuffix(" ms")
+        line_3 = QtWidgets.QHBoxLayout()
+        line_3.addWidget(self.radio_button_screenshot)
+        line_3.addWidget(QtWidgets.QLabel("截图间隔"))
+        line_3.addWidget(self.screenshot_interval_spin)
+        line_3.addStretch(1)
+
         layout = QtWidgets.QVBoxLayout(self)
         layout.addLayout(line_1)
         layout.addLayout(line_2)
+        layout.addLayout(line_3)
 
         # 默认选中挑战点兑换，避免启动时自动弹出世界竞拍价格窗口
         self.radio_button_challenge_point.setChecked(True)

@@ -29,15 +29,17 @@ from DeskFunc.v2.QthTask.qth_dance import DanceTask
 from DeskFunc.v2.QthTask.qth_get_all_goods import GetAllGoodsTask
 from DeskFunc.v2.QthTask.qth_map_goods import MapGoodsTask
 from DeskFunc.v2.QthTask.qth_money_card import OpenGiftCardTask
+from DeskFunc.v2.QthTask.qth_screenshot import ScreenshotTask
 from DeskFunc.v2.QthTask.qth_world_market import WorldMarketTask
-from DeskFunc.v2.TaskBussinese.buff_config import (
+from DeskFunc.v2.TaskBussinese.buff.config import (
+    flicker_settings_from_config,
     load_buff_config,
     miss_seconds_from_config,
     panel_settings_from_config,
 )
-from DeskPage.v2.buff_panel import (BuffState, PanelSettings,
-                                   load_show_icons)
-from DeskPage.v2.buff_panel_window import PanelPresenter, StatePanelWidget
+from DeskPage.v2.buff.panel import (BuffState, PanelSettings,
+                                    load_show_icons)
+from DeskPage.v2.buff.panel_window import PanelPresenter, StatePanelWidget
 from DeskPage.v2.fuction_page import TaskEnum
 from DeskPage.v2.main_page import MainUI
 from Utils.load_resources import get_map_goods_point_list_by_selected
@@ -84,6 +86,7 @@ class TaskConnect(MainUI):
         self.qth_challenge = ChallengePointTask()
         self.qth_get_all_goods = GetAllGoodsTask()
         self.qth_buff = BuffMonitorTask()
+        self.qth_screenshot = ScreenshotTask()
 
         self._task_threads = [
             self.qth_dance,
@@ -93,6 +96,7 @@ class TaskConnect(MainUI):
             self.qth_challenge,
             self.qth_get_all_goods,
             self.qth_buff,
+            self.qth_screenshot,
         ]
 
     def _bind_task_signals(self):
@@ -119,7 +123,9 @@ class TaskConnect(MainUI):
         self._buff_panel.resize(420, 300)
         self._buff_presenter = PanelPresenter(
             self._buff_panel, icons, {}, "", lambda: self._buff_settings,
-            miss_seconds=miss_seconds_from_config(config))
+            miss_seconds=miss_seconds_from_config(config),
+            flicker_hold_seconds=flicker_settings_from_config(
+                config)["hold_seconds"])
 
     def _apply_buff_settings(self, settings: PanelSettings) -> None:
         """设置对话框保存后立即更新面板外观，同时刷新检测灵敏度。"""
@@ -129,6 +135,8 @@ class TaskConnect(MainUI):
         config = load_buff_config(assets.config_path)
         self._buff_presenter.set_miss_seconds(
             miss_seconds_from_config(config))
+        self._buff_presenter.set_flicker_hold(
+            flicker_settings_from_config(config)["hold_seconds"])
 
     def _on_buff_monitor_toggled(self, checked: bool) -> None:
         """选中 BUFF 监控时弹出面板并激活，取消选中时收起。"""
@@ -267,8 +275,9 @@ class TaskConnect(MainUI):
             self.log_print("请勾选需要执行的窗口")
             return False
 
-        # BUFF 监控只需要截图；其余任务依赖幽灵键鼠发送按键
-        if task_enum != TaskEnum.buff_monitor and not self._driver_ready:
+        # BUFF 监控、定时截图只需要截图；其余任务依赖幽灵键鼠发送按键
+        if (task_enum not in (TaskEnum.buff_monitor, TaskEnum.screenshot)
+                and not self._driver_ready):
             self.log_print("幽灵键鼠未就绪，当前任务无法执行")
             return None
 
@@ -336,12 +345,23 @@ class TaskConnect(MainUI):
             if len(checked_hwnd_list) > 1:
                 self.log_print("BUFF 监控暂时只支持一个游戏窗口，请去掉多余的窗口")
                 return None
+            # 识别器每次启动都会重建 track_id，面板状态必须同步清空，
+            # 否则新任务第一帧会沿用上一次运行的倒计时和进度条分母
+            self._buff_presenter.reset()
             self.qth_buff.init_task_param(checked_hwnd_list)
             # 面板无边框置顶并锁定到勾选的游戏窗口上方，执行中禁止拖动
             self._buff_panel.set_overlay_mode(True)
             self._buff_panel.bind_target_window(checked_hwnd_list[0])
             self._buff_panel.set_draggable(False)
             self.qth_buff.start()
+            task_started = True
+        elif task_enum == TaskEnum.screenshot:
+            interval_ms = (
+                self.task_tab_windows.task_other
+                .screenshot_interval_spin.value())
+            self.qth_screenshot.init_task_param(
+                checked_hwnd_list, interval_seconds=interval_ms / 1000.0)
+            self.qth_screenshot.start()
             task_started = True
         else:
             self.log_print("请选择需要执行的任务")

@@ -223,33 +223,129 @@ def set_window_above(hwnd: int, target_hwnd: int) -> bool:
     flags = (win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
              | win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
     try:
+        target_topmost = _is_topmost_window(target_id)
+        if target_topmost != _is_topmost_window(handle_id):
+            # 置顶状态必须先和目标保持一致。旧实现看到“面板正好在目标上方”
+            # 就直接返回，目标从置顶改回普通后，面板会一直留在置顶带，
+            # 反而盖住其它程序。切换置顶带后邻居可能变化，下面重新读取。
+            win32gui.SetWindowPos(
+                handle_id,
+                win32con.HWND_TOPMOST if target_topmost
+                else win32con.HWND_NOTOPMOST,
+                0, 0, 0, 0, flags)
+
         # 取目标窗口在 Z 序中的前一个窗口（即紧贴它上方的窗口）。
         # 把面板插到这个窗口之后，面板就落在目标紧邻上方。
         previous = win32gui.GetWindow(target_id, win32con.GW_HWNDPREV)
         if previous == handle_id:
-            # 面板已经在目标正上方，无需重复调整，避免定时刷新 Z 序导致闪烁
+            # 面板已经在目标正上方且置顶状态一致，无需重复调整，避免闪烁
             return True
 
-        target_topmost = _is_topmost_window(target_id)
         if target_topmost:
             # 目标在置顶带：面板也必须进置顶带，否则会被目标压住。
             # 有上方邻居时插到邻居之后，没有则直接放到置顶带顶部。
             insert_after = previous if previous else win32con.HWND_TOPMOST
+        elif previous and not _is_topmost_window(previous):
+            insert_after = previous
         else:
-            # 目标在普通带：先把面板降回普通带，避免旧的置顶状态让它
-            # 盖住其它窗口。随后插到目标上方邻居之后；若上方邻居是置顶
-            # 窗口（说明目标已是普通带最顶），则放到普通带顶部即可。
-            win32gui.SetWindowPos(
-                handle_id, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
-            if previous and not _is_topmost_window(previous):
-                insert_after = previous
-            else:
-                insert_after = win32con.HWND_TOP
+            # 目标已是普通带最顶（上方邻居是置顶窗口或没有邻居），
+            # 放到普通带顶部即可紧贴目标上方。
+            insert_after = win32con.HWND_TOP
 
         win32gui.SetWindowPos(handle_id, insert_after, 0, 0, 0, 0, flags)
     except (win32gui.error, OSError):
         return False
     return True
+
+
+def set_window_owner(hwnd: int, owner_hwnd: int = 0) -> bool:
+    """
+    设置或清除顶层窗口的 owner（归属关系）。
+
+    只对顶层窗口有效：owner 与 parent 不同，设置 owner 后窗口仍是独立
+    的顶层窗口，但 Windows 会保证 owned window 永远位于 owner 的上一层。
+    把 BUFF 面板设为游戏窗口的 owned window 后，游戏窗口激活、被其它
+    窗口插入、自己反复置顶等 Z 序变化都由系统同步维护，不再依赖定时
+    轮询 SetWindowPos 抢在游戏窗口之前调整。
+
+    跨进程同样有效，且 owner 窗口销毁时 Windows 会自动解除归属，
+    被归属的窗口不会被连带销毁。
+
+    :param hwnd: 被归属的窗口句柄（例如 BUFF 状态面板）
+    :param owner_hwnd: owner 窗口句柄；传 0 表示清除归属
+    :return: 是否设置成功
+    """
+    try:
+        handle_id = int(hwnd)
+        owner_id = int(owner_hwnd)
+    except (TypeError, ValueError):
+        return False
+    if not win32gui.IsWindow(handle_id):
+        return False
+    if owner_id and not win32gui.IsWindow(owner_id):
+        return False
+    try:
+        # 顶层窗口的 GWL_HWNDPARENT 就是 owner；64 位下句柄实际只有 32 位，
+        # 当前 pywin32 也没有暴露 SetWindowLongPtr，用 SetWindowLong 即可。
+        win32gui.SetWindowLong(handle_id, win32con.GWL_HWNDPARENT, owner_id)
+    except (win32gui.error, OSError):
+        return False
+    return True
+
+
+def get_window_owner(hwnd: int) -> int:
+    """
+    读取顶层窗口的 owner 句柄，0 表示没有归属。
+
+    用于确认面板的 owned window 关系是否仍然有效；Qt 重建原生窗口或系统
+    清理归属后，上层可以据此自动重新绑定。
+
+    :param hwnd: 窗口句柄
+    :return: owner 窗口句柄；句柄无效时返回 0
+    """
+    try:
+        return int(win32gui.GetWindow(int(hwnd), win32con.GW_OWNER))
+    except (TypeError, ValueError, win32gui.error, OSError):
+        return 0
+
+
+def is_window_above(hwnd: int, reference_hwnd: int) -> bool:
+    """
+    判断窗口是否位于参考窗口的 Z 序上方。
+
+    从参考窗口沿 Z 序向上（GW_HWNDPREV）查找，命中即为在上方。用于在
+    SetWindowPos 之后确认结果，避免系统拒绝调整时面板悄悄沉到目标下方。
+
+    :param hwnd: 待检查的窗口句柄
+    :param reference_hwnd: 参考窗口句柄
+    :return: hwnd 在 reference_hwnd 上方时返回 True
+    """
+    try:
+        handle_id = int(hwnd)
+        reference_id = int(reference_hwnd)
+    except (TypeError, ValueError):
+        return False
+    if handle_id == reference_id:
+        return False
+    try:
+        current = win32gui.GetWindow(reference_id, win32con.GW_HWNDPREV)
+        guard = 0
+        while current and guard < 10000:
+            guard += 1
+            if current == handle_id:
+                return True
+            current = win32gui.GetWindow(current, win32con.GW_HWNDPREV)
+    except (win32gui.error, OSError):
+        return False
+    return False
+
+
+def is_window_minimized(hwnd: int) -> bool:
+    """判断窗口是否处于最小化状态；句柄无效时按未最小化处理。"""
+    try:
+        return bool(win32gui.IsIconic(int(hwnd)))
+    except (TypeError, ValueError, win32gui.error, OSError):
+        return False
 
 
 def _is_topmost_window(hwnd: int) -> bool:
